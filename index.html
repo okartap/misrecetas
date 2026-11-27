@@ -729,6 +729,7 @@ function onRemote(snap){
   var data=snap.exists?snap.data():null,cache=snap.metadata.fromCache;
   if(!data&&cache)return;
   var first=!dbReady;dbReady=true;
+  if(first&&pendingG)setTimeout(applyPendingG,0);
   if(first){localDirty=false;clearTimeout(tSave)}
   if(data&&data.json){
     var up=data.updated||0;
@@ -745,6 +746,27 @@ function attachDb(){
   if(dbDoc.listen){unsub=dbDoc.listen(onRemote,function(){ui.sync='deny';setSync()});return}
   dbDoc.get().then(function(snap){onRemote({exists:snap.exists,data:function(){return snap.data()},metadata:{hasPendingWrites:false,fromCache:false}})}).catch(function(){ui.sync='local';setSync()});
 }
+/* ---------- atajos: ?gasto=fuera|casa&importe=3,20&tipo=desayuno ---------- */
+var pendingG=(function(){
+  try{
+    var q=new URLSearchParams(location.search),g=nz(q.get('gasto')||'');if(!g)return null;
+    var t=/^f|fuera/.test(g)?'f':/^c|casa/.test(g)?'c':'';if(!t)return null;
+    var tm={desayuno:'d',cafe:'d',aperitivo:'a',comida:'c',cena:'n',copas:'x',copa:'x'},k=tm[nz(q.get('tipo')||'')]||'';
+    var a=Math.round(num(q.get('importe')||'')*100)/100,d=q.get('fecha')||'';
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(d))d='';
+    try{history.replaceState(null,'',location.pathname)}catch(e){}
+    return {t:t,k:t==='f'?k:'',a:a>0&&a<100000?a:0,d:d};
+  }catch(e){return null}
+})();
+function applyPendingG(){
+  if(!pendingG)return;var p=pendingG;pendingG=null;
+  if(!Array.isArray(S.gastos))S.gastos=[];
+  var td=dkey(new Date()),d=p.d&&p.d<=td?p.d:td;
+  if(!p.a){ui.tab='g';ui.sheet={t:'gasto',g:{t:p.t,k:p.k||gGuess(),a:0,d:d}};renderAll();setTimeout(function(){var ga=document.getElementById('g-a');if(ga)ga.focus()},120);return}
+  var rec={id:'g'+Date.now().toString(36),d:d,t:p.t,k:p.t==='f'?(p.k||gGuess()):'',a:p.a};
+  S.gastos.push(rec);save();ui.tab='g';ui.sheet=null;renderAll();
+  toast('Gasto guardado · '+GT[rec.t]+(rec.k?' · '+GK[rec.k]:'')+' · '+eur(rec.a));
+}
 function initGH(){
   assetsNs={
     upload:function(blob){return toDataUrl(blob).then(function(u){var id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);return photoStore.put(id,u).then(function(){return {id:id}})})},
@@ -754,7 +776,7 @@ function initGH(){
   sampleNs={json:geminiJson};sampleImgs={maxCount:3};
   try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(function(){})}catch(e){}
   render();
-  if(!FB_CONFIG){ui.sync='local';renderAll();return}
+  if(!FB_CONFIG){ui.sync='local';renderAll();applyPendingG();return}
   ui.sync='saving';setSync();
   loadScripts(['https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js','https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js','https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js'],function(err){
     if(err||!window.firebase){ui.sync='local';setSync();renderAll();return}
